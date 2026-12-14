@@ -16,3 +16,13 @@ else:
     s += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
     groovy.write_text(s)
     print('patched build.gradle')
+
+rules = [
+    '-keepattributes Signature',
+    '-keepattributes *Annotation*',
+    '-keep class com.dexterous.** { *; }',
+    '-keep class com.google.gson.reflect.TypeToken { *; }',
+    '-keep class * extends com.google.gson.reflect.TypeToken',
+]
+(app / 'proguard-rules.pro').write_text('\n'.join(rules) + '\n')
+print('proguard rules added')
