@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -83,15 +84,19 @@ Future<void> schedule(Reminder r) async {
   if (r.rep == 'monthly') match = DateTimeComponents.dayOfMonthAndTime;
   if (match == null && when.isBefore(tz.TZDateTime.now(tz.local))) return;
 
-  const details = NotificationDetails(
+    final details = NotificationDetails(
     android: AndroidNotificationDetails(
-      'reminders',
-      'Reminders',
-      channelDescription: 'Yaad dilane wale alerts',
+      'alarm_reminders',
+      'Alarm Reminders',
+      channelDescription: 'Alarm jaisi awaaz wale reminders',
       importance: Importance.max,
-      priority: Priority.high,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.alarm,
+      sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
+      audioAttributesUsage: AudioAttributesUsage.alarm,
+      additionalFlags: Int32List.fromList(<int>[4]),
     ),
-    iOS: DarwinNotificationDetails(),
+    iOS: const DarwinNotificationDetails(),
   );
 
   Future<void> go(AndroidScheduleMode mode) => notifs.zonedSchedule(
