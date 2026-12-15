@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KS_ALIAS: mohsin
+      KS_PASS: ${{ secrets.KS_PASS }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +27,17 @@ jobs:
         run: |
           flutter create --project-name meri_yaad --org com.meriyaad --platforms android tmp_app
           cp main.dart tmp_app/lib/main.dart
+          cp pages.dart countries.dart tmp_app/lib/
           cp AndroidManifest.xml tmp_app/android/app/src/main/AndroidManifest.xml
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KS_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Packages aur gradle setting
         working-directory: tmp_app
