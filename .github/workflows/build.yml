@@ -35,7 +35,8 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "key characters: ${#KEYSTORE_B64}"
+            echo "$KEYSTORE_B64" | grep -oE '[A-Za-z0-9+/=]{200,}' | head -1 | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KS_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
 
