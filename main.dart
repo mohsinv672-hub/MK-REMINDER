@@ -6,28 +6,46 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:url_launcher/url_launcher.dart';
 
 final FlutterLocalNotificationsPlugin notifs = FlutterLocalNotificationsPlugin();
 void Function(String?)? onAlarm;
 
+const sounds = {'alarm': 'Phone ka alarm', 'ring': 'Phone ki ringtone', 'beep': 'Digital beep', 'bell': 'Ghanti', 'soft': 'Soft tune'};
+const themes = {
+  'gold': ('Black Gold', Color(0xFFD4AF37), Color(0xFF0B0B0C)),
+  'blue': ('Midnight Blue', Color(0xFF7DB4FF), Color(0xFF0A1020)),
+  'purple': ('Royal Purple', Color(0xFFC9A7FF), Color(0xFF140D22)),
+  'green': ('Emerald', Color(0xFF5FE0B0), Color(0xFF06140F)),
+};
+final themeKey = ValueNotifier<String>('gold');
+final use24 = ValueNotifier<bool>(false);
+String defaultSnd = 'alarm';
+
+AndroidNotificationSound _sound(String k) {
+  if (k == 'alarm') return const UriAndroidNotificationSound('content://settings/system/alarm_alert');
+  if (k == 'ring') return const UriAndroidNotificationSound('content://settings/system/ringtone');
+  return RawResourceAndroidNotificationSound('tone_$k');
+}
+
 // ---------- Model ----------
 class Reminder {
-  String id, title, cat, pri, rep, note;
+  String id, title, cat, pri, rep, note, snd;
   DateTime when;
   bool done;
 
   Reminder({required this.id, required this.title, required this.when, this.cat = 'Kaam',
-      this.pri = 'mid', this.rep = 'none', this.note = '', this.done = false});
+      this.pri = 'mid', this.rep = 'none', this.note = '', this.done = false, this.snd = 'alarm'});
 
   int get nid => int.parse(id) % 2000000000;
   int get snoozeId => nid + 1;
 
   Map<String, dynamic> toJson() => {'id': id, 'title': title, 'when': when.toIso8601String(),
-        'cat': cat, 'pri': pri, 'rep': rep, 'note': note, 'done': done};
+        'cat': cat, 'pri': pri, 'rep': rep, 'note': note, 'done': done, 'snd': snd};
 
   factory Reminder.fromJson(Map<String, dynamic> j) => Reminder(
       id: j['id'], title: j['title'], when: DateTime.parse(j['when']), cat: j['cat'] ?? 'Kaam',
-      pri: j['pri'] ?? 'mid', rep: j['rep'] ?? 'none', note: j['note'] ?? '', done: j['done'] ?? false);
+      pri: j['pri'] ?? 'mid', rep: j['rep'] ?? 'none', note: j['note'] ?? '', done: j['done'] ?? false, snd: j['snd'] ?? 'alarm');
 }
 
 // ---------- Notifications ----------
@@ -60,8 +78,8 @@ Future<void> initNotifications() async {
 Future<void> _zoned(int nid, Reminder r, tz.TZDateTime when, DateTimeComponents? match) async {
   final details = NotificationDetails(
     android: AndroidNotificationDetails(
-      'alarm_reminders',
-      'Alarm Reminders',
+      'alarm_${r.snd}',
+      'Alarm: ${sounds[r.snd]}',
       channelDescription: 'Alarm jaisi awaaz wale reminders',
       importance: Importance.max,
       priority: Priority.max,
@@ -70,7 +88,7 @@ Future<void> _zoned(int nid, Reminder r, tz.TZDateTime when, DateTimeComponents?
       fullScreenIntent: true,
       ongoing: true,
       autoCancel: false,
-      sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
+      sound: _sound(r.snd),
       audioAttributesUsage: AudioAttributesUsage.alarm,
       additionalFlags: Int32List.fromList(<int>[4]),
     ),
@@ -111,6 +129,11 @@ Future<void> schedule(Reminder r) async {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initNotifications();
+  final p = await SharedPreferences.getInstance();
+  final saved = p.getString('theme');
+  if (themes.containsKey(saved)) themeKey.value = saved!;
+  use24.value = p.getBool('h24') ?? false;
+  defaultSnd = p.getString('snd') ?? 'alarm';
   runApp(const MeriYaad());
 }
 
@@ -118,18 +141,35 @@ class MeriYaad extends StatelessWidget {
   const MeriYaad({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const seed = Color(0xFF0F7B6C);
-    return MaterialApp(
-      title: 'Meri Yaad',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
-      theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: seed)),
-      darkTheme: ThemeData(useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark)),
-      home: const Home(),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([themeKey, use24]),
+        builder: (context, _) {
+          final key = themeKey.value;
+          final (_, accent, bg) = themes[key]!;
+          final scheme = ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark)
+              .copyWith(primary: accent, onPrimary: Colors.black, surface: bg);
+          return MaterialApp(
+            title: 'Mohsin Reminder',
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(
+              useMaterial3: true,
+              colorScheme: scheme,
+              scaffoldBackgroundColor: bg,
+              appBarTheme: AppBarTheme(
+                backgroundColor: bg,
+                centerTitle: true,
+                titleTextStyle: TextStyle(color: accent, fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: 1),
+              ),
+              floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: accent, foregroundColor: Colors.black),
+            ),
+            builder: (c, child) => MediaQuery(
+              data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: use24.value),
+              child: child!,
+            ),
+            home: const Shell(),
+          );
+        },
+      );
 }
 
 // ---------- Alarm screen ----------
@@ -143,13 +183,12 @@ class AlarmScreen extends StatelessWidget {
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: const Color(0xFF06231F),
-        body: SafeArea(
+                body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Spacer(),
-              const Icon(Icons.alarm, size: 96, color: Colors.amber),
+              const Icon(Icons.alarm, size: 96, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 24),
               Text(time, textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 56, color: Colors.white, fontWeight: FontWeight.bold)),
@@ -293,7 +332,7 @@ class _HomeState extends State<Home> {
     final note = TextEditingController();
     var date = DateTime.now();
     var time = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(hours: 1)));
-    var cat = 'Kaam', pri = 'mid', rep = 'none';
+    var cat = 'Kaam', pri = 'mid', rep = 'none', snd = defaultSnd;
 
     DropdownButtonFormField<String> drop(String label, String value, Map<String, String> options,
             void Function(String?) onChanged) =>
@@ -354,6 +393,8 @@ class _HomeState extends State<Home> {
               drop('Repeat', rep, const {'none': 'Nahi', 'daily': 'Roz', 'weekly': 'Har hafte', 'monthly': 'Har mahine'},
                   (v) => setS(() => rep = v!)),
               const SizedBox(height: 12),
+              drop('Alarm sound', snd, sounds, (v) => setS(() => snd = v!)),
+              const SizedBox(height: 12),
               TextField(
                 controller: note,
                 decoration: const InputDecoration(labelText: 'Note (optional)', border: OutlineInputBorder()),
@@ -370,6 +411,7 @@ class _HomeState extends State<Home> {
                     pri: pri,
                     rep: rep,
                     note: note.text.trim(),
+                    snd: snd,
                   );
                   items.add(r);
                   await _save();
@@ -430,7 +472,7 @@ class _HomeState extends State<Home> {
     final open = items.where((r) => !r.done).length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Meri Yaad')),
+      appBar: AppBar(title: const Text('Mohsin Reminder')),
       floatingActionButton: FloatingActionButton.extended(
           onPressed: _openForm, icon: const Icon(Icons.add), label: const Text('Reminder jodo')),
       body: Column(children: [
@@ -469,3 +511,17 @@ class _HomeState extends State<Home> {
     );
   }
 }
+
+// ---------- Tabs ----------
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int tab = 0;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: IndexedStack(index: tab, children: const [Home(), WorldClock(), LiveClock(), 
