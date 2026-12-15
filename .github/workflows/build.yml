@@ -29,7 +29,7 @@ jobs:
       - name: Packages aur gradle setting
         working-directory: tmp_app
         run: |
-          flutter pub add flutter_local_notifications:^17.2.4 timezone shared_preferences
+          flutter pub add flutter_local_notifications:^17.2.4 timezone shared_preferences url_launcher
           python3 ../patch_gradle.py
 
       - name: APK banao
